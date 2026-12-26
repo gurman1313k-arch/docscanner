@@ -1,0 +1,1873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AutoScan PDF — AI Invoice Renamer, Folder Manager & Gemini Assistant</title>
+
+  <!-- Libraries: JSZip (ZIP export), pdf.js (PDF thumbnails/preview) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+
+  <style>
+    :root {
+      --blue-deep: #1565C0;
+      --blue-bright: #1E88E5;
+      --blue-light: #E3F2FD;
+      --surface: #FFFFFF;
+      --bg: #F1F5F9;
+      --sidebar-bg: #0F172A;
+      --sidebar-hover: #1E293B;
+      --text: #0F172A;
+      --muted: #64748B;
+      --border: #E2E8F0;
+      --ai-teal: #059669;
+      --ai-teal-bg: #ECFDF5;
+      --ai-teal-border: #A7F3D0;
+      --gemini-grad: linear-gradient(135deg, #2563EB 0%, #7C3AED 100%);
+      --amber: #D97706;
+      --amber-bg: #FEF3C7;
+      --danger: #DC2626;
+      --danger-bg: #FEF2F2;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.12);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      background: none;
+      color: inherit;
+    }
+
+    input, select, textarea {
+      font-family: inherit;
+      font-size: 14px;
+    }
+
+    .hidden { display: none !important; }
+
+    .app-shell {
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      min-height: 100vh;
+    }
+
+    @media (max-width: 820px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar { position: static; height: auto; }
+    }
+
+    .sidebar {
+      background: var(--sidebar-bg);
+      color: #F8FAFC;
+      display: flex;
+      flex-direction: column;
+      padding: 18px 14px;
+      gap: 16px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 6px;
+    }
+
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--blue-deep), var(--blue-bright));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: #94A3B8;
+    }
+
+    .sidebar-section-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #94A3B8;
+      font-weight: 700;
+      padding: 0 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .new-folder-btn {
+      color: #60A5FA;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 7px;
+      border-radius: 6px;
+    }
+    .new-folder-btn:hover { background: rgba(96, 165, 250, 0.15); }
+
+    .folder-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+    }
+
+    .folder-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 10px;
+      border-radius: var(--radius-sm);
+      color: #CBD5E1;
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: background 0.15s ease;
+    }
+
+    .folder-item:hover { background: var(--sidebar-hover); color: #FFFFFF; }
+    .folder-item.active { background: var(--blue-deep); color: #FFFFFF; font-weight: 600; }
+
+    .folder-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+      cursor: pointer;
+    }
+
+    .folder-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .folder-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .folder-count {
+      font-size: 11.5px;
+      background: rgba(255, 255, 255, 0.12);
+      padding: 1px 7px;
+      border-radius: 999px;
+    }
+
+    .folder-del-btn {
+      opacity: 0;
+      color: #FCA5A5;
+      padding: 2px 4px;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+    .folder-item:hover .folder-del-btn { opacity: 1; }
+    .folder-del-btn:hover { background: rgba(220, 38, 38, 0.25); }
+
+    .sidebar-gemini-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--gemini-grad);
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+    .sidebar-gemini-btn:hover { opacity: 0.94; }
+    .sidebar-gemini-btn:active { transform: scale(0.98); }
+
+    .api-status-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--sidebar-hover);
+      color: #E2E8F0;
+      font-size: 12.5px;
+      font-weight: 600;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .api-status-btn:hover { background: #334155; }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #EF4444;
+      display: inline-block;
+    }
+    .status-dot.ok { background: #10B981; }
+
+    .main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex: 1;
+      min-width: 240px;
+    }
+
+    .current-folder-title {
+      font-size: 18px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .search-box {
+      flex: 1;
+      max-width: 360px;
+      position: relative;
+    }
+
+    .search-box input {
+      width: 100%;
+      height: 38px;
+      padding: 0 12px 0 34px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: #F8FAFC;
+      outline: none;
+    }
+    .search-box input:focus { border-color: var(--blue-bright); background: #FFFFFF; }
+
+    .search-box svg {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--muted);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      height: 38px;
+      padding: 0 14px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn-primary { background: var(--blue-deep); color: #FFFFFF; }
+    .btn-primary:hover { background: var(--blue-bright); }
+
+    .btn-ai { background: var(--ai-teal); color: #FFFFFF; }
+    .btn-ai:hover { background: #047857; }
+    .btn-ai:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .btn-gemini { background: var(--gemini-grad); color: #FFFFFF; }
+    .btn-gemini:hover { opacity: 0.92; }
+
+    .btn-outline {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .btn-outline:hover { background: #F8FAFC; border-color: #CBD5E1; }
+
+    .btn-danger {
+      background: var(--danger-bg);
+      color: var(--danger);
+      border: 1px solid #FECACA;
+    }
+    .btn-danger:hover { background: #FEE2E2; }
+
+    .workspace {
+      padding: 20px 22px 40px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      max-width: 1280px;
+      width: 100%;
+    }
+
+    .dropzone {
+      border: 2px dashed #94A3B8;
+      border-radius: var(--radius-md);
+      background: #FFFFFF;
+      padding: 22px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--blue-bright);
+      background: var(--blue-light);
+    }
+
+    .dropzone-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin: 6px 0 3px 0;
+    }
+
+    .dropzone-sub {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .batch-bar {
+      background: #EFF6FF;
+      border: 1px solid #BFDBFE;
+      border-radius: var(--radius-md);
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .batch-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #1E40AF;
+    }
+
+    .batch-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .batch-select {
+      height: 34px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid #93C5FD;
+      background: #FFFFFF;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .doc-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      gap: 14px;
+    }
+
+    .doc-card {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: var(--shadow-sm);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .doc-card.selected {
+      border-color: var(--blue-bright);
+      box-shadow: 0 0 0 3px rgba(30, 136, 229, 0.15);
+    }
+
+    .doc-top {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+
+    .doc-check {
+      width: 18px;
+      height: 18px;
+      margin-top: 2px;
+      accent-color: var(--blue-deep);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .doc-thumb-wrap {
+      width: 56px;
+      height: 72px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #F8FAFC;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
+    .doc-thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .doc-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .doc-filename {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      word-break: break-word;
+      line-height: 1.3;
+      margin-bottom: 5px;
+      cursor: pointer;
+    }
+    .doc-filename:hover { color: var(--blue-deep); }
+
+    .doc-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .badge-unnamed { background: var(--amber-bg); color: var(--amber); }
+    .badge-named { background: var(--ai-teal-bg); color: var(--ai-teal); border: 1px solid var(--ai-teal-border); }
+    .badge-scanning { background: var(--blue-light); color: var(--blue-deep); }
+
+    .doc-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding-top: 8px;
+      border-top: 1px solid #F1F5F9;
+    }
+
+    .mini-btn {
+      height: 30px;
+      padding: 0 9px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #F8FAFC;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .mini-btn:hover { background: #E2E8F0; }
+    .mini-btn.ai { background: var(--ai-teal-bg); color: var(--ai-teal); border-color: var(--ai-teal-border); }
+    .mini-btn.ai:hover { background: #D1FAE5; }
+    .mini-btn.gem { background: #EEF2FF; color: #4F46E5; border-color: #C7D2FE; }
+    .mini-btn.gem:hover { background: #E0E7FF; }
+    .mini-btn.del { color: var(--danger); border-color: #FECACA; background: var(--danger-bg); }
+
+    .empty-state {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 40px 20px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    /* ===========================
+       INBUILT GEMINI DRAWER
+       =========================== */
+    .gemini-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.4);
+      backdrop-filter: blur(2px);
+      z-index: 90;
+    }
+
+    .gemini-drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: 430px;
+      max-width: 100vw;
+      height: 100vh;
+      background: var(--surface);
+      box-shadow: -8px 0 32px rgba(15, 23, 42, 0.18);
+      z-index: 95;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .gemini-header {
+      background: var(--gemini-grad);
+      color: #FFFFFF;
+      padding: 16px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .gemini-header-title {
+      font-size: 16px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .gemini-header-sub {
+      font-size: 11.5px;
+      opacity: 0.88;
+      margin-top: 2px;
+    }
+
+    .gemini-context-bar {
+      padding: 10px 14px;
+      background: #F8FAFC;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .gemini-context-bar label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .gemini-context-bar select {
+      flex: 1;
+      height: 34px;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #FFFFFF;
+      font-size: 12.5px;
+      min-width: 0;
+    }
+
+    .gemini-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background: #F8FAFC;
+    }
+
+    .gem-msg {
+      max-width: 90%;
+      padding: 10px 13px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .gem-msg.user {
+      align-self: flex-end;
+      background: var(--blue-deep);
+      color: #FFFFFF;
+      border-bottom-right-radius: 4px;
+    }
+
+    .gem-msg.bot {
+      align-self: flex-start;
+      background: #FFFFFF;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .gem-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 14px 4px 14px;
+      background: #FFFFFF;
+      border-top: 1px solid var(--border);
+    }
+
+    .gem-chip {
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: #EEF2FF;
+      color: #4338CA;
+      border: 1px solid #C7D2FE;
+    }
+    .gem-chip:hover { background: #E0E7FF; }
+
+    .gemini-input-row {
+      padding: 10px 14px 14px 14px;
+      background: #FFFFFF;
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+
+    .gemini-input-row textarea {
+      flex: 1;
+      min-height: 42px;
+      max-height: 110px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1.5px solid var(--border);
+      resize: none;
+      outline: none;
+    }
+    .gemini-input-row textarea:focus { border-color: #4F46E5; }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(3px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 16px;
+    }
+
+    .modal {
+      background: var(--surface);
+      border-radius: var(--radius-md);
+      width: 100%;
+      max-width: 520px;
+      padding: 20px;
+      box-shadow: var(--shadow-md);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-title {
+      font-size: 17px;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field-group label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .field-group input, .field-group select {
+      height: 40px;
+      padding: 0 12px;
+      border-radius: var(--radius-sm);
+      border: 1.5px solid var(--border);
+      outline: none;
+    }
+    .field-group input:focus { border-color: var(--blue-bright); }
+
+    .preview-frame {
+      width: 100%;
+      height: 300px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: #F8FAFC;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--sidebar-bg);
+      color: #FFFFFF;
+      padding: 11px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow-md);
+      z-index: 200;
+      max-width: 380px;
+    }
+    .toast.success { background: var(--ai-teal); }
+    .toast.error { background: var(--danger); }
+
+    #pdfUploadInput { display: none; }
+  </style>
+</head>
+<body>
+  <input id="pdfUploadInput" type="file" accept="application/pdf,.pdf" multiple />
+  <div id="toast" class="toast hidden"></div>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="8" y1="13" x2="16" y2="13"></line>
+            <line x1="8" y1="17" x2="13" y2="17"></line>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">AutoScan PDF</div>
+          <div class="brand-sub">AI Invoice Renamer</div>
+        </div>
+      </div>
+
+      <div class="sidebar-section-label">
+        <span>Folders</span>
+        <button id="newFolderBtn" class="new-folder-btn" type="button">+ New Folder</button>
+      </div>
+
+      <div id="folderList" class="folder-list"></div>
+
+      <button id="sidebarGeminiBtn" class="sidebar-gemini-btn" type="button">
+        <span>✨ Ask Gemini AI</span>
+      </button>
+
+      <button id="openApiModalBtn" class="api-status-btn" type="button">
+        <span>Gemini API Key</span>
+        <span><span id="apiDot" class="status-dot"></span> <span id="apiStatusText">Not Set</span></span>
+      </button>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span id="currentFolderTitle" class="current-folder-title">All PDFs</span>
+          <div class="search-box">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input id="searchInput" type="search" placeholder="Search invoice no. or buyer..." />
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="uploadBtn" class="btn btn-primary" type="button">+ Upload PDFs</button>
+          <button id="aiScanAllBtn" class="btn btn-ai" type="button">✨ AI Scan Unnamed</button>
+          <button id="topbarGeminiBtn" class="btn btn-gemini" type="button">💬 Gemini AI</button>
+          <button id="downloadFolderZipBtn" class="btn btn-outline" type="button">📦 Folder as ZIP</button>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <div id="dropzone" class="dropzone">
+          <div style="font-size: 26px;">📄</div>
+          <div class="dropzone-title">Drop unnamed PDF files here or click to browse</div>
+          <p class="dropzone-sub">Upload single or multiple PDFs into <strong id="dropTargetFolder">Unsorted</strong>, then auto-name with AI</p>
+        </div>
+
+        <div id="batchBar" class="batch-bar">
+          <div class="batch-left">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input id="selectAllCheck" type="checkbox" style="width:16px;height:16px;accent-color:#1565C0;" />
+              <span id="selectedCountLabel">0 selected</span>
+            </label>
+          </div>
+          <div class="batch-actions">
+            <button id="batchAiScanBtn" class="btn btn-ai" style="height:34px;font-size:12.5px;" type="button">✨ AI Scan Selected</button>
+            <select id="moveFolderSelect" class="batch-select" title="Move selected to folder">
+              <option value="">Move to folder...</option>
+            </select>
+            <button id="exportPdfBtn" class="btn btn-outline" style="height:34px;font-size:12.5px;" type="button">⬇ Share / Save PDF</button>
+            <button id="exportZipBtn" class="btn btn-primary" style="height:34px;font-size:12.5px;" type="button">📦 Share / Save ZIP</button>
+            <button id="batchDeleteBtn" class="btn btn-danger" style="height:34px;font-size:12.5px;" type="button">Delete</button>
+          </div>
+        </div>
+
+        <div id="docGrid" class="doc-grid"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Inbuilt Gemini AI Assistant Drawer -->
+  <div id="geminiBackdrop" class="gemini-backdrop hidden"></div>
+  <aside id="geminiDrawer" class="gemini-drawer hidden" aria-label="Gemini AI Assistant">
+    <div class="gemini-header">
+      <div>
+        <div class="gemini-header-title">✨ Gemini AI Assistant</div>
+        <div class="gemini-header-sub">Chat directly or ask questions about any uploaded PDF</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button id="clearGeminiChatBtn" type="button" style="font-size:12px;background:rgba(255,255,255,0.18);padding:5px 9px;border-radius:6px;color:#fff;font-weight:600;">Clear</button>
+        <button id="closeGeminiBtn" type="button" style="font-size:19px;color:#fff;padding:2px 6px;">✕</button>
+      </div>
+    </div>
+
+    <div class="gemini-context-bar">
+      <label for="geminiPdfSelect">Attach PDF:</label>
+      <select id="geminiPdfSelect">
+        <option value="">None (General Gemini Chat)</option>
+      </select>
+    </div>
+
+    <div id="geminiMessages" class="gemini-messages">
+      <div class="gem-msg bot">Hi! I'm Gemini built right into AutoScan PDF. Select an uploaded PDF above to ask about invoice details, GSTIN, totals, or ask me anything.</div>
+    </div>
+
+    <div class="gem-chips">
+      <button class="gem-chip" data-prompt="Extract Invoice Number, Buyer Name, Date, GSTIN, and Grand Total from this PDF." type="button">Extract Invoice Details</button>
+      <button class="gem-chip" data-prompt="Summarize this PDF in 4 bullet points." type="button">Summarize PDF</button>
+      <button class="gem-chip" data-prompt="List all line items and quantities in this invoice." type="button">List Items</button>
+    </div>
+
+    <div class="gemini-input-row">
+      <textarea id="geminiInput" rows="1" placeholder="Ask Gemini anything or about the attached PDF..."></textarea>
+      <button id="geminiSendBtn" class="btn btn-gemini" style="height:42px;padding:0 16px;" type="button">Send</button>
+    </div>
+  </aside>
+
+  <!-- API Key Settings Modal -->
+  <div id="apiModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">Gemini API Settings</h3>
+        <button id="closeApiModal" type="button" style="font-size:18px;color:var(--muted);">✕</button>
+      </div>
+      <p style="margin:0;font-size:13px;color:var(--muted);line-height:1.45;">
+        Paste your free Gemini API key from <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener" style="color:#1565C0;font-weight:600;">Google AI Studio</a>. It is stored locally in your browser and powers both AI PDF Naming and the Gemini Assistant.
+      </p>
+      <div class="field-group">
+        <label for="apiKeyInput">Gemini API Key</label>
+        <input id="apiKeyInput" type="password" placeholder="AIzaSy..." />
+      </div>
+      <div class="field-group">
+        <label for="apiModelSelect">Model</label>
+        <select id="apiModelSelect">
+          <option value="gemini-3.8-flash">gemini-3.8-flash (Latest Flash — Recommended)</option>
+          <option value="gemini-3.6-flash">gemini-3.6-flash (Stable Production)</option>
+          <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fast &amp; Lightweight)</option>
+          <option value="gemini-2.5-flash">gemini-2.5-flash (Legacy Alias)</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button id="cancelApiBtn" class="btn btn-outline" type="button">Cancel</button>
+        <button id="saveApiBtn" class="btn btn-primary" type="button">Save Key</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit / Preview PDF Modal -->
+  <div id="editModal" class="modal-backdrop hidden">
+    <div class="modal" style="max-width: 680px;">
+      <div class="modal-header">
+        <h3 class="modal-title">Edit &amp; Preview PDF</h3>
+        <button id="closeEditModal" type="button" style="font-size:18px;color:var(--muted);">✕</button>
+      </div>
+      <iframe id="pdfPreviewFrame" class="preview-frame" title="PDF Preview"></iframe>
+      <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:10px;">
+        <div class="field-group">
+          <label for="editInvInput">Invoice No. (after last /)</label>
+          <input id="editInvInput" type="text" placeholder="e.g. 0482" />
+        </div>
+        <div class="field-group">
+          <label for="editBuyerInput">Buyer (Bill To)</label>
+          <input id="editBuyerInput" type="text" placeholder="e.g. Sharma EV Motors" />
+        </div>
+      </div>
+      <div class="field-group">
+        <label for="editFolderSelect">Folder</label>
+        <select id="editFolderSelect"></select>
+      </div>
+      <div style="font-size:12.5px;background:#EFF6FF;color:#1E40AF;padding:9px 12px;border-radius:8px;font-weight:700;">
+        Filename: <span id="editFilenamePreview"></span>
+      </div>
+      <div class="modal-actions">
+        <button id="modalAiScanBtn" class="btn btn-ai" type="button">✨ Re-Scan with AI</button>
+        <button id="saveEditBtn" class="btn btn-primary" type="button">Save Changes</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      window.addEventListener("load", () => {
+        if (window.pdfjsLib) {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+            "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+        }
+      });
+
+      const DB_NAME = "AutoScanPDF_Laptop_DB";
+      const DB_VERSION = 1;
+      const API_KEY_STORAGE = "autoscan_gemini_api_key";
+      const API_MODEL_STORAGE = "autoscan_gemini_model";
+      const DEFAULT_MODEL = "gemini-3.8-flash";
+
+      let db = null;
+      let folders = [];
+      let documents = [];
+      let activeFolderId = "ALL";
+      let selectedIds = new Set();
+      let editingDocId = null;
+      let previewBlobUrl = null;
+      let toastTimer = null;
+      let geminiHistory = [];
+
+      const pdfUploadInput = document.getElementById("pdfUploadInput");
+      const dropzone = document.getElementById("dropzone");
+      const dropTargetFolder = document.getElementById("dropTargetFolder");
+      const folderList = document.getElementById("folderList");
+      const currentFolderTitle = document.getElementById("currentFolderTitle");
+      const searchInput = document.getElementById("searchInput");
+      const docGrid = document.getElementById("docGrid");
+      const selectAllCheck = document.getElementById("selectAllCheck");
+      const selectedCountLabel = document.getElementById("selectedCountLabel");
+      const moveFolderSelect = document.getElementById("moveFolderSelect");
+      const toastEl = document.getElementById("toast");
+
+      const apiModal = document.getElementById("apiModal");
+      const apiKeyInput = document.getElementById("apiKeyInput");
+      const apiModelSelect = document.getElementById("apiModelSelect");
+      const apiDot = document.getElementById("apiDot");
+      const apiStatusText = document.getElementById("apiStatusText");
+
+      const editModal = document.getElementById("editModal");
+      const pdfPreviewFrame = document.getElementById("pdfPreviewFrame");
+      const editInvInput = document.getElementById("editInvInput");
+      const editBuyerInput = document.getElementById("editBuyerInput");
+      const editFolderSelect = document.getElementById("editFolderSelect");
+      const editFilenamePreview = document.getElementById("editFilenamePreview");
+
+      // Gemini Drawer DOM
+      const geminiBackdrop = document.getElementById("geminiBackdrop");
+      const geminiDrawer = document.getElementById("geminiDrawer");
+      const geminiPdfSelect = document.getElementById("geminiPdfSelect");
+      const geminiMessages = document.getElementById("geminiMessages");
+      const geminiInput = document.getElementById("geminiInput");
+      const geminiSendBtn = document.getElementById("geminiSendBtn");
+
+      function showToast(msg, type = "") {
+        clearTimeout(toastTimer);
+        toastEl.textContent = msg;
+        toastEl.className = `toast ${type}`.trim();
+        toastTimer = setTimeout(() => toastEl.classList.add("hidden"), 3200);
+      }
+
+      function parseLastSlash(raw) {
+        const cleaned = String(raw || "").trim();
+        if (!cleaned) return "";
+        const parts = cleaned.split("/").map(p => p.trim()).filter(Boolean);
+        return parts.length ? parts[parts.length - 1] : cleaned;
+      }
+
+      function sanitizePart(str) {
+        return String(str || "")
+          .replace(/[\\/:*?"<>|]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+      }
+
+      function buildFilename(invNum, buyer, fallbackName) {
+        const num = sanitizePart(invNum);
+        const b = sanitizePart(buyer);
+        if (num && b) return `${num} - ${b}.pdf`;
+        if (num) return `${num}.pdf`;
+        if (b) return `${b}.pdf`;
+        return fallbackName || "Unnamed.pdf";
+      }
+
+      function escapeHtml(str) {
+        return String(str || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function formatSize(bytes) {
+        if (!bytes) return "";
+        if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+      }
+
+      function openDB() {
+        return new Promise((resolve, reject) => {
+          const req = indexedDB.open(DB_NAME, DB_VERSION);
+          req.onupgradeneeded = (e) => {
+            const database = e.target.result;
+            if (!database.objectStoreNames.contains("folders")) {
+              database.createObjectStore("folders", { keyPath: "id" });
+            }
+            if (!database.objectStoreNames.contains("documents")) {
+              database.createObjectStore("documents", { keyPath: "id" });
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      function dbGetAll(storeName) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, "readonly");
+          const req = tx.objectStore(storeName).getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      function dbPut(storeName, value) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, "readwrite");
+          const req = tx.objectStore(storeName).put(value);
+          req.onsuccess = () => resolve();
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      function dbDelete(storeName, key) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, "readwrite");
+          const req = tx.objectStore(storeName).delete(key);
+          req.onsuccess = () => resolve();
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      async function loadStateFromDB() {
+        folders = await dbGetAll("folders");
+        if (!folders.some(f => f.id === "unsorted")) {
+          const def = { id: "unsorted", name: "Unsorted", createdAt: Date.now() };
+          await dbPut("folders", def);
+          folders.unshift(def);
+        }
+        folders.sort((a, b) => (a.id === "unsorted" ? -1 : b.id === "unsorted" ? 1 : a.createdAt - b.createdAt));
+
+        documents = await dbGetAll("documents");
+        documents.sort((a, b) => b.createdAt - a.createdAt);
+        renderAll();
+      }
+
+      async function generatePdfThumb(blob) {
+        try {
+          if (!window.pdfjsLib) return "";
+          const buf = await blob.arrayBuffer();
+          const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+          const page = await pdf.getPage(1);
+          const viewport = page.getViewport({ scale: 0.4 });
+          const canvas = document.createElement("canvas");
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+          return canvas.toDataURL("image/jpeg", 0.7);
+        } catch (err) {
+          return "";
+        }
+      }
+
+      async function handlePdfUpload(fileList) {
+        const files = Array.from(fileList || []).filter(
+          f => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")
+        );
+        if (!files.length) {
+          showToast("Please select PDF files only", "error");
+          return;
+        }
+
+        const targetFolder = activeFolderId === "ALL" ? "unsorted" : activeFolderId;
+        showToast(`Uploading ${files.length} PDF${files.length > 1 ? "s" : ""}...`);
+
+        for (const file of files) {
+          const thumb = await generatePdfThumb(file);
+          const doc = {
+            id: `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            folderId: targetFolder,
+            filename: file.name,
+            originalName: file.name,
+            invNum: "",
+            fullInv: "",
+            buyer: "",
+            status: "unnamed",
+            dateLabel: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short" }),
+            sizeBytes: file.size,
+            pdfBlob: file,
+            thumb,
+            createdAt: Date.now()
+          };
+          await dbPut("documents", doc);
+          documents.unshift(doc);
+        }
+
+        pdfUploadInput.value = "";
+        renderAll();
+        showToast(`Uploaded ${files.length} PDF${files.length > 1 ? "s" : ""} — ready for AI scan`, "success");
+      }
+
+      function blobToBase64(blob) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result.split(",")[1]);
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+      }
+
+      async function scanSingleDocWithAI(doc) {
+        const apiKey = (localStorage.getItem(API_KEY_STORAGE) || "").trim();
+        if (!apiKey) {
+          openApiModal();
+          showToast("Please enter your Gemini API key first", "error");
+          return false;
+        }
+
+        const model = localStorage.getItem(API_MODEL_STORAGE) || DEFAULT_MODEL;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+        doc.status = "scanning";
+        renderDocs();
+
+        try {
+          const base64Pdf = await blobToBase64(doc.pdfBlob);
+          const prompt =
+            "Read this invoice PDF and extract two fields strictly as JSON: " +
+            "{\"fullInvoiceNumber\": \"...\", \"buyerBillTo\": \"...\"}. " +
+            "For fullInvoiceNumber, copy the exact invoice number printed on the document. " +
+            "For buyerBillTo, copy the exact Buyer (Bill To) company or person name. " +
+            "Return ONLY valid JSON.";
+
+          const payload = {
+            contents: [{
+              role: "user",
+              parts: [
+                { text: prompt },
+                { inlineData: { mimeType: "application/pdf", data: base64Pdf } }
+              ]
+            }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: "OBJECT",
+                properties: {
+                  fullInvoiceNumber: { type: "STRING" },
+                  buyerBillTo: { type: "STRING" }
+                }
+              }
+            }
+          };
+
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+
+          if (!res.ok) {
+            const errText = await res.text();
+            throw new Error(`API ${res.status}: ${errText.slice(0, 100)}`);
+          }
+
+          const data = await res.json();
+          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+          const parsed = JSON.parse(text);
+
+          const fullInv = String(parsed.fullInvoiceNumber || "").trim();
+          const invNum = parseLastSlash(fullInv);
+          const buyer = String(parsed.buyerBillTo || "").trim();
+
+          doc.fullInv = fullInv;
+          doc.invNum = invNum;
+          doc.buyer = buyer;
+          doc.filename = buildFilename(invNum, buyer, doc.originalName);
+          doc.status = (invNum || buyer) ? "named" : "unnamed";
+
+          await dbPut("documents", doc);
+          renderAll();
+          return true;
+        } catch (err) {
+          doc.status = "unnamed";
+          await dbPut("documents", doc);
+          renderDocs();
+          showToast(`AI Scan failed: ${err.message}`, "error");
+          return false;
+        }
+      }
+
+      async function batchScanDocs(list) {
+        if (!list.length) {
+          showToast("No PDFs to scan", "error");
+          return;
+        }
+        let okCount = 0;
+        for (const doc of list) {
+          const ok = await scanSingleDocWithAI(doc);
+          if (!ok && !(localStorage.getItem(API_KEY_STORAGE) || "").trim()) return;
+          if (ok) okCount++;
+        }
+        showToast(`AI named ${okCount} of ${list.length} PDF(s)`, "success");
+      }
+
+      // ========================
+      // INBUILT GEMINI ASSISTANT
+      // ========================
+      function openGeminiDrawer(preselectDocId = "") {
+        updateGeminiPdfDropdown();
+        if (preselectDocId) geminiPdfSelect.value = preselectDocId;
+        geminiBackdrop.classList.remove("hidden");
+        geminiDrawer.classList.remove("hidden");
+        geminiInput.focus();
+      }
+
+      function closeGeminiDrawer() {
+        geminiBackdrop.classList.add("hidden");
+        geminiDrawer.classList.add("hidden");
+      }
+
+      function updateGeminiPdfDropdown() {
+        const current = geminiPdfSelect.value;
+        const opts = documents.map(d => `<option value="${d.id}">${escapeHtml(d.filename)}</option>`).join("");
+        geminiPdfSelect.innerHTML = `<option value="">None (General Gemini Chat)</option>` + opts;
+        if (documents.some(d => d.id === current)) geminiPdfSelect.value = current;
+      }
+
+      function appendGeminiMsg(role, text) {
+        const div = document.createElement("div");
+        div.className = `gem-msg ${role}`;
+        div.textContent = text;
+        geminiMessages.appendChild(div);
+        geminiMessages.scrollTop = geminiMessages.scrollHeight;
+        return div;
+      }
+
+      async function sendGeminiPrompt(promptText) {
+        const text = (promptText || geminiInput.value || "").trim();
+        if (!text) return;
+
+        const apiKey = (localStorage.getItem(API_KEY_STORAGE) || "").trim();
+        if (!apiKey) {
+          openApiModal();
+          showToast("Enter your Gemini API key to chat with Gemini", "error");
+          return;
+        }
+
+        const attachedId = geminiPdfSelect.value;
+        const attachedDoc = documents.find(d => d.id === attachedId);
+
+        geminiInput.value = "";
+        appendGeminiMsg("user", attachedDoc ? `[PDF: ${attachedDoc.filename}]\n${text}` : text);
+        const thinkingEl = appendGeminiMsg("bot", "Thinking...");
+        geminiSendBtn.disabled = true;
+
+        try {
+          const model = localStorage.getItem(API_MODEL_STORAGE) || DEFAULT_MODEL;
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+          const parts = [{ text }];
+          if (attachedDoc) {
+            const base64Pdf = await blobToBase64(attachedDoc.pdfBlob);
+            parts.push({ inlineData: { mimeType: "application/pdf", data: base64Pdf } });
+          }
+
+          // Keep recent text history for follow-ups, plus current turn
+          const contents = [
+            ...geminiHistory.slice(-8),
+            { role: "user", parts }
+          ];
+
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ contents })
+          });
+
+          if (!res.ok) {
+            const errText = await res.text();
+            throw new Error(`API ${res.status}: ${errText.slice(0, 120)}`);
+          }
+
+          const data = await res.json();
+          const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || "No response received.";
+          thinkingEl.textContent = reply;
+
+          geminiHistory.push({ role: "user", parts: [{ text }] });
+          geminiHistory.push({ role: "model", parts: [{ text: reply }] });
+        } catch (err) {
+          thinkingEl.textContent = `Error: ${err.message}`;
+        } finally {
+          geminiSendBtn.disabled = false;
+          geminiMessages.scrollTop = geminiMessages.scrollHeight;
+        }
+      }
+
+      // ========================
+      // EXPORT / SHARE
+      // ========================
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 3000);
+      }
+
+      async function shareOrDownloadFiles(docs, asZip = false, zipName = "AutoScan_PDFs.zip") {
+        if (!docs.length) {
+          showToast("Select at least one PDF first", "error");
+          return;
+        }
+
+        if (asZip) {
+          if (!window.JSZip) {
+            showToast("ZIP library still loading — try again", "error");
+            return;
+          }
+          showToast(`Creating ZIP with ${docs.length} PDF(s)...`);
+          const zip = new window.JSZip();
+          const usedNames = new Set();
+
+          for (const d of docs) {
+            let name = d.filename || "Invoice.pdf";
+            if (!name.toLowerCase().endsWith(".pdf")) name += ".pdf";
+            let uniqueName = name;
+            let counter = 2;
+            while (usedNames.has(uniqueName.toLowerCase())) {
+              uniqueName = name.replace(/\.pdf$/i, ` (${counter++}).pdf`);
+            }
+            usedNames.add(uniqueName.toLowerCase());
+            zip.file(uniqueName, d.pdfBlob);
+          }
+
+          const zipBlob = await zip.generateAsync({ type: "blob" });
+          const zipFile = new File([zipBlob], zipName, { type: "application/zip" });
+
+          if (navigator.canShare && navigator.canShare({ files: [zipFile] })) {
+            try {
+              await navigator.share({ files: [zipFile], title: zipName });
+              showToast(`Shared ${zipName}`, "success");
+              return;
+            } catch (e) {
+              if (e.name === "AbortError") return;
+            }
+          }
+          triggerDownload(zipBlob, zipName);
+          showToast(`Downloaded ${zipName}`, "success");
+          return;
+        }
+
+        const files = docs.map(d => new File([d.pdfBlob], d.filename, { type: "application/pdf" }));
+        if (navigator.canShare && navigator.canShare({ files })) {
+          try {
+            await navigator.share({ files, title: files.length === 1 ? files[0].name : `${files.length} PDFs` });
+            showToast(`Shared ${files.length} PDF(s)`, "success");
+            return;
+          } catch (e) {
+            if (e.name === "AbortError") return;
+          }
+        }
+
+        docs.forEach((d, idx) => {
+          setTimeout(() => triggerDownload(d.pdfBlob, d.filename), idx * 250);
+        });
+        showToast(`Downloading ${docs.length} PDF(s)`, "success");
+      }
+
+      function getVisibleDocs() {
+        const q = (searchInput.value || "").trim().toLowerCase();
+        return documents.filter(d => {
+          if (activeFolderId !== "ALL" && d.folderId !== activeFolderId) return false;
+          if (!q) return true;
+          return (
+            (d.filename || "").toLowerCase().includes(q) ||
+            (d.invNum || "").toLowerCase().includes(q) ||
+            (d.buyer || "").toLowerCase().includes(q)
+          );
+        });
+      }
+
+      function renderFolders() {
+        const allCount = documents.length;
+        let html = `
+          <div class="folder-item ${activeFolderId === "ALL" ? "active" : ""}" data-folder-id="ALL">
+            <div class="folder-left"><span>🗂️</span><span class="folder-name">All PDFs</span></div>
+            <div class="folder-right"><span class="folder-count">${allCount}</span></div>
+          </div>
+        `;
+
+        for (const f of folders) {
+          const count = documents.filter(d => d.folderId === f.id).length;
+          html += `
+            <div class="folder-item ${activeFolderId === f.id ? "active" : ""}" data-folder-id="${f.id}">
+              <div class="folder-left">
+                <span>📁</span>
+                <span class="folder-name">${escapeHtml(f.name)}</span>
+              </div>
+              <div class="folder-right">
+                <span class="folder-count">${count}</span>
+                ${f.id !== "unsorted" ? `<button class="folder-del-btn" data-del-folder="${f.id}" title="Delete folder">✕</button>` : ""}
+              </div>
+            </div>
+          `;
+        }
+        folderList.innerHTML = html;
+
+        const activeFolder = folders.find(f => f.id === activeFolderId);
+        currentFolderTitle.textContent = activeFolderId === "ALL" ? "All PDFs" : (activeFolder ? activeFolder.name : "Folder");
+        dropTargetFolder.textContent = activeFolderId === "ALL" ? "Unsorted" : (activeFolder ? activeFolder.name : "Unsorted");
+
+        const optionsHtml = folders.map(f => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join("");
+        moveFolderSelect.innerHTML = `<option value="">Move to folder...</option>` + optionsHtml;
+        editFolderSelect.innerHTML = optionsHtml;
+      }
+
+      function renderDocs() {
+        const visible = getVisibleDocs();
+        const visibleIds = new Set(visible.map(d => d.id));
+        for (const id of Array.from(selectedIds)) {
+          if (!visibleIds.has(id)) selectedIds.delete(id);
+        }
+
+        selectedCountLabel.textContent = `${selectedIds.size} selected`;
+        selectAllCheck.checked = visible.length > 0 && selectedIds.size === visible.length;
+
+        if (!visible.length) {
+          docGrid.innerHTML = `
+            <div class="empty-state" style="grid-column: 1 / -1;">
+              <div style="font-size:28px;margin-bottom:8px;">📂</div>
+              <div style="font-weight:700;color:var(--text);margin-bottom:4px;">No PDFs in this folder yet</div>
+              <div style="font-size:13px;">Drop unnamed PDF files above or click <strong>+ Upload PDFs</strong>.</div>
+            </div>
+          `;
+          return;
+        }
+
+        docGrid.innerHTML = visible.map(doc => {
+          const isSel = selectedIds.has(doc.id);
+          const folderObj = folders.find(f => f.id === doc.folderId);
+          const statusBadge =
+            doc.status === "scanning"
+              ? `<span class="badge badge-scanning">Scanning...</span>`
+              : doc.status === "named"
+              ? `<span class="badge badge-named">AI Named</span>`
+              : `<span class="badge badge-unnamed">Unnamed</span>`;
+
+          return `
+            <article class="doc-card ${isSel ? "selected" : ""}" data-id="${doc.id}">
+              <div class="doc-top">
+                <input class="doc-check" type="checkbox" data-action="toggle" data-id="${doc.id}" ${isSel ? "checked" : ""} />
+                <div class="doc-thumb-wrap" data-action="edit" data-id="${doc.id}" title="Preview &amp; Edit">
+                  ${doc.thumb ? `<img src="${doc.thumb}" alt="PDF" />` : `<span style="font-size:24px;">📄</span>`}
+                </div>
+                <div class="doc-info">
+                  <div class="doc-filename" data-action="edit" data-id="${doc.id}">${escapeHtml(doc.filename)}</div>
+                  <div class="doc-meta">
+                    ${statusBadge}
+                    <span>${escapeHtml(doc.dateLabel)}</span>
+                    <span>${formatSize(doc.sizeBytes)}</span>
+                    ${activeFolderId === "ALL" && folderObj ? `<span>• 📁 ${escapeHtml(folderObj.name)}</span>` : ""}
+                  </div>
+                </div>
+              </div>
+              <div class="doc-footer">
+                <div style="display:flex;gap:5px;">
+                  <button class="mini-btn ai" data-action="ai" data-id="${doc.id}" type="button">✨ AI Scan</button>
+                  <button class="mini-btn gem" data-action="askgemini" data-id="${doc.id}" type="button">💬 Ask</button>
+                  <button class="mini-btn" data-action="edit" data-id="${doc.id}" type="button">Edit</button>
+                </div>
+                <div style="display:flex;gap:5px;">
+                  <button class="mini-btn" data-action="download" data-id="${doc.id}" type="button">⬇ PDF</button>
+                  <button class="mini-btn del" data-action="delete" data-id="${doc.id}" type="button">✕</button>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join("");
+      }
+
+      function updateApiStatusUI() {
+        const hasKey = !!(localStorage.getItem(API_KEY_STORAGE) || "").trim();
+        apiDot.classList.toggle("ok", hasKey);
+        apiStatusText.textContent = hasKey ? "Connected" : "Not Set";
+      }
+
+      function renderAll() {
+        renderFolders();
+        renderDocs();
+        updateGeminiPdfDropdown();
+        updateApiStatusUI();
+      }
+
+      function openApiModal() {
+        apiKeyInput.value = localStorage.getItem(API_KEY_STORAGE) || "";
+        apiModelSelect.value = localStorage.getItem(API_MODEL_STORAGE) || DEFAULT_MODEL;
+        apiModal.classList.remove("hidden");
+      }
+
+      function openEditModal(doc) {
+        editingDocId = doc.id;
+        if (previewBlobUrl) URL.revokeObjectURL(previewBlobUrl);
+        previewBlobUrl = URL.createObjectURL(doc.pdfBlob);
+        pdfPreviewFrame.src = previewBlobUrl;
+
+        editInvInput.value = doc.invNum || "";
+        editBuyerInput.value = doc.buyer || "";
+        editFolderSelect.value = doc.folderId || "unsorted";
+        editFilenamePreview.textContent = buildFilename(editInvInput.value, editBuyerInput.value, doc.originalName);
+        editModal.classList.remove("hidden");
+      }
+
+      function closeEditModal() {
+        editModal.classList.add("hidden");
+        editingDocId = null;
+        if (previewBlobUrl) {
+          URL.revokeObjectURL(previewBlobUrl);
+          previewBlobUrl = null;
+          pdfPreviewFrame.src = "";
+        }
+      }
+
+      // Upload & Drag/Drop
+      document.getElementById("uploadBtn").addEventListener("click", () => pdfUploadInput.click());
+      dropzone.addEventListener("click", () => pdfUploadInput.click());
+      pdfUploadInput.addEventListener("change", (e) => handlePdfUpload(e.target.files));
+
+      dropzone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dropzone.classList.add("dragover");
+      });
+      dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+      dropzone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropzone.classList.remove("dragover");
+        handlePdfUpload(e.dataTransfer.files);
+      });
+
+      // Folder actions
+      document.getElementById("newFolderBtn").addEventListener("click", async () => {
+        const name = prompt("Enter new folder name (e.g., WB CN, TN CN, Sirsa CN):");
+        if (!name || !name.trim()) return;
+        const folder = {
+          id: `fld_${Date.now()}`,
+          name: name.trim(),
+          createdAt: Date.now()
+        };
+        await dbPut("folders", folder);
+        folders.push(folder);
+        activeFolderId = folder.id;
+        renderAll();
+        showToast(`Created folder "${folder.name}"`, "success");
+      });
+
+      folderList.addEventListener("click", async (e) => {
+        const delBtn = e.target.closest("[data-del-folder]");
+        if (delBtn) {
+          e.stopPropagation();
+          const fid = delBtn.dataset.delFolder;
+          const folder = folders.find(f => f.id === fid);
+          if (!folder || !confirm(`Delete folder "${folder.name}"? PDFs inside will move to Unsorted.`)) return;
+          for (const d of documents) {
+            if (d.folderId === fid) {
+              d.folderId = "unsorted";
+              await dbPut("documents", d);
+            }
+          }
+          await dbDelete("folders", fid);
+          folders = folders.filter(f => f.id !== fid);
+          if (activeFolderId === fid) activeFolderId = "ALL";
+          renderAll();
+          showToast(`Deleted folder "${folder.name}"`, "success");
+          return;
+        }
+
+        const item = e.target.closest("[data-folder-id]");
+        if (item) {
+          activeFolderId = item.dataset.folderId;
+          selectedIds.clear();
+          renderAll();
+        }
+      });
+
+      document.getElementById("aiScanAllBtn").addEventListener("click", () => {
+        const targets = getVisibleDocs().filter(d => d.status !== "named");
+        if (!targets.length) {
+          showToast("All PDFs in this view are already named", "success");
+          return;
+        }
+        batchScanDocs(targets);
+      });
+
+      document.getElementById("downloadFolderZipBtn").addEventListener("click", () => {
+        const docs = getVisibleDocs();
+        const folderName = sanitizePart(currentFolderTitle.textContent) || "Folder";
+        shareOrDownloadFiles(docs, true, `${folderName}.zip`);
+      });
+
+      searchInput.addEventListener("input", renderDocs);
+
+      selectAllCheck.addEventListener("change", () => {
+        const visible = getVisibleDocs();
+        if (selectAllCheck.checked) {
+          visible.forEach(d => selectedIds.add(d.id));
+        } else {
+          selectedIds.clear();
+        }
+        renderDocs();
+      });
+
+      document.getElementById("batchAiScanBtn").addEventListener("click", () => {
+        const selected = documents.filter(d => selectedIds.has(d.id));
+        batchScanDocs(selected);
+      });
+
+      moveFolderSelect.addEventListener("change", async () => {
+        const targetId = moveFolderSelect.value;
+        if (!targetId) return;
+        const selected = documents.filter(d => selectedIds.has(d.id));
+        if (!selected.length) {
+          moveFolderSelect.value = "";
+          showToast("Select PDFs to move first", "error");
+          return;
+        }
+        for (const d of selected) {
+          d.folderId = targetId;
+          await dbPut("documents", d);
+        }
+        selectedIds.clear();
+        moveFolderSelect.value = "";
+        renderAll();
+        showToast(`Moved ${selected.length} PDF(s)`, "success");
+      });
+
+      document.getElementById("exportPdfBtn").addEventListener("click", () => {
+        const selected = documents.filter(d => selectedIds.has(d.id));
+        shareOrDownloadFiles(selected, false);
+      });
+
+      document.getElementById("exportZipBtn").addEventListener("click", () => {
+        const selected = documents.filter(d => selectedIds.has(d.id));
+        const folderName = sanitizePart(currentFolderTitle.textContent) || "Selected";
+        shareOrDownloadFiles(selected, true, `${folderName}_Selected.zip`);
+      });
+
+      document.getElementById("batchDeleteBtn").addEventListener("click", async () => {
+        const selected = documents.filter(d => selectedIds.has(d.id));
+        if (!selected.length) return;
+        if (!confirm(`Delete ${selected.length} selected PDF(s)?`)) return;
+        for (const d of selected) {
+          await dbDelete("documents", d.id);
+        }
+        documents = documents.filter(d => !selectedIds.has(d.id));
+        selectedIds.clear();
+        renderAll();
+        showToast(`Deleted ${selected.length} PDF(s)`, "success");
+      });
+
+      docGrid.addEventListener("click", async (e) => {
+        const target = e.target.closest("[data-action]");
+        if (!target) return;
+        const action = target.dataset.action;
+        const id = target.dataset.id;
+        const doc = documents.find(d => d.id === id);
+        if (!doc) return;
+
+        if (action === "toggle") {
+          if (target.checked) selectedIds.add(id);
+          else selectedIds.delete(id);
+          renderDocs();
+        } else if (action === "ai") {
+          await scanSingleDocWithAI(doc);
+        } else if (action === "askgemini") {
+          openGeminiDrawer(id);
+        } else if (action === "edit") {
+          openEditModal(doc);
+        } else if (action === "download") {
+          shareOrDownloadFiles([doc], false);
+        } else if (action === "delete") {
+          if (!confirm(`Delete "${doc.filename}"?`)) return;
+          await dbDelete("documents", id);
+          documents = documents.filter(d => d.id !== id);
+          selectedIds.delete(id);
+          renderAll();
+          showToast("Deleted PDF", "success");
+        }
+      });
+
+      // Gemini Drawer events
+      document.getElementById("sidebarGeminiBtn").addEventListener("click", () => openGeminiDrawer());
+      document.getElementById("topbarGeminiBtn").addEventListener("click", () => openGeminiDrawer());
+      document.getElementById("closeGeminiBtn").addEventListener("click", closeGeminiDrawer);
+      geminiBackdrop.addEventListener("click", closeGeminiDrawer);
+      geminiSendBtn.addEventListener("click", () => sendGeminiPrompt());
+      geminiInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          sendGeminiPrompt();
+        }
+      });
+      document.getElementById("clearGeminiChatBtn").addEventListener("click", () => {
+        geminiHistory = [];
+        geminiMessages.innerHTML = `<div class="gem-msg bot">Chat cleared. Select an uploaded PDF above or ask me anything.</div>`;
+      });
+      document.querySelectorAll(".gem-chip").forEach(chip => {
+        chip.addEventListener("click", () => sendGeminiPrompt(chip.dataset.prompt));
+      });
+
+      // API Modal events
+      document.getElementById("openApiModalBtn").addEventListener("click", openApiModal);
+      document.getElementById("closeApiModal").addEventListener("click", () => apiModal.classList.add("hidden"));
+      document.getElementById("cancelApiBtn").addEventListener("click", () => apiModal.classList.add("hidden"));
+      document.getElementById("saveApiBtn").addEventListener("click", () => {
+        localStorage.setItem(API_KEY_STORAGE, apiKeyInput.value.trim());
+        localStorage.setItem(API_MODEL_STORAGE, apiModelSelect.value);
+        apiModal.classList.add("hidden");
+        updateApiStatusUI();
+        showToast("API key saved", "success");
+      });
+
+      // Edit Modal events
+      document.getElementById("closeEditModal").addEventListener("click", closeEditModal);
+      editInvInput.addEventListener("input", () => {
+        if (editInvInput.value.includes("/")) {
+          editInvInput.value = parseLastSlash(editInvInput.value);
+        }
+        const doc = documents.find(d => d.id === editingDocId);
+        editFilenamePreview.textContent = buildFilename(editInvInput.value, editBuyerInput.value, doc?.originalName);
+      });
+      editBuyerInput.addEventListener("input", () => {
+        const doc = documents.find(d => d.id === editingDocId);
+        editFilenamePreview.textContent = buildFilename(editInvInput.value, editBuyerInput.value, doc?.originalName);
+      });
+
+      document.getElementById("modalAiScanBtn").addEventListener("click", async () => {
+        const doc = documents.find(d => d.id === editingDocId);
+        if (!doc) return;
+        const ok = await scanSingleDocWithAI(doc);
+        if (ok) {
+          editInvInput.value = doc.invNum || "";
+          editBuyerInput.value = doc.buyer || "";
+          editFilenamePreview.textContent = doc.filename;
+        }
+      });
+
+      document.getElementById("saveEditBtn").addEventListener("click", async () => {
+        const doc = documents.find(d => d.id === editingDocId);
+        if (!doc) return;
+        doc.invNum = editInvInput.value.trim();
+        doc.buyer = editBuyerInput.value.trim();
+        doc.folderId = editFolderSelect.value || "unsorted";
+        doc.filename = buildFilename(doc.invNum, doc.buyer, doc.originalName);
+        if (doc.invNum || doc.buyer) doc.status = "named";
+        await dbPut("documents", doc);
+        closeEditModal();
+        renderAll();
+        showToast("Updated PDF details", "success");
+      });
+
+      openDB().then(database => {
+        db = database;
+        loadStateFromDB();
+      }).catch(err => {
+        showToast("Storage init error: " + err.message, "error");
+      });
+    })();
+  </script>
+</body>
+</html>
