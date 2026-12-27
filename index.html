@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AutoScan PDF — AI Invoice Renamer, Folder Manager & Gemini Assistant</title>
+  <title>AutoScan PDF — Instant Local & AI Invoice Renamer</title>
 
-  <!-- Libraries: JSZip (ZIP import/export), pdf.js (PDF thumbnails/preview) -->
+  <!-- Libraries: JSZip (ZIP import/export), pdf.js (PDF thumbnails & instant local text scan) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
 
@@ -812,7 +812,7 @@
         </div>
         <div>
           <div class="brand-title">AutoScan PDF</div>
-          <div class="brand-sub">AI Invoice Renamer</div>
+          <div class="brand-sub">Instant + AI Renamer</div>
         </div>
       </div>
 
@@ -848,7 +848,7 @@
 
         <div class="topbar-actions">
           <button id="uploadBtn" class="btn btn-primary" type="button">+ Upload PDFs / ZIP</button>
-          <button id="aiScanAllBtn" class="btn btn-ai" type="button">✨ AI Scan Unnamed</button>
+          <button id="aiScanAllBtn" class="btn btn-ai" type="button">⚡ Fast Scan Unnamed</button>
           <button id="topbarGeminiBtn" class="btn btn-gemini" type="button">💬 Gemini AI</button>
           <button id="downloadFolderZipBtn" class="btn btn-outline" type="button">📦 Folder as ZIP</button>
         </div>
@@ -858,7 +858,7 @@
         <div id="dropzone" class="dropzone">
           <div style="font-size: 26px;">📄</div>
           <div class="dropzone-title">Drop unnamed PDF or ZIP files here or click to browse</div>
-          <p class="dropzone-sub">Upload PDFs or a .zip archive into <strong id="dropTargetFolder">Unsorted</strong>, then auto-name with AI</p>
+          <p class="dropzone-sub">Upload PDFs or a .zip archive into <strong id="dropTargetFolder">Unsorted</strong> — digital PDFs scan instantly with zero API limit</p>
         </div>
 
         <div id="batchBar" class="batch-bar">
@@ -869,7 +869,7 @@
             </label>
           </div>
           <div class="batch-actions">
-            <button id="batchAiScanBtn" class="btn btn-ai" style="height:34px;font-size:12.5px;" type="button">✨ AI Scan Selected</button>
+            <button id="batchAiScanBtn" class="btn btn-ai" style="height:34px;font-size:12.5px;" type="button">⚡ Fast Scan Selected</button>
             <select id="moveFolderSelect" class="batch-select" title="Move selected to folder">
               <option value="">Move to folder...</option>
             </select>
@@ -929,7 +929,7 @@
         <button id="closeApiModal" type="button" style="font-size:18px;color:var(--muted);">✕</button>
       </div>
       <p style="margin:0;font-size:13px;color:var(--muted);line-height:1.45;">
-        Paste your free Gemini API key from <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener" style="color:#1565C0;font-weight:600;">Google AI Studio</a>. It is stored locally in your browser and powers both AI PDF Naming and the Gemini Assistant.
+        Digital PDFs are named <strong>instantly in your browser</strong> with zero API calls. Your Gemini API key from <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener" style="color:#1565C0;font-weight:600;">Google AI Studio</a> is only used as a fallback for scanned image PDFs and the Gemini Assistant.
       </p>
       <div class="field-group">
         <label for="apiKeyInput">Gemini API Key</label>
@@ -938,9 +938,9 @@
       <div class="field-group">
         <label for="apiModelSelect">Model</label>
         <select id="apiModelSelect">
-          <option value="gemini-3.8-flash">gemini-3.8-flash (Latest Flash — Recommended)</option>
+          <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fastest &amp; Highest Free Quota — Recommended)</option>
+          <option value="gemini-3.8-flash">gemini-3.8-flash (Latest Flash)</option>
           <option value="gemini-3.6-flash">gemini-3.6-flash (Stable Production)</option>
-          <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fast &amp; Lightweight)</option>
           <option value="gemini-2.5-flash">gemini-2.5-flash (Legacy Alias)</option>
         </select>
       </div>
@@ -998,7 +998,7 @@
       const DB_VERSION = 1;
       const API_KEY_STORAGE = "autoscan_gemini_api_key";
       const API_MODEL_STORAGE = "autoscan_gemini_model";
-      const DEFAULT_MODEL = "gemini-3.8-flash";
+      const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
       let db = null;
       let folders = [];
@@ -1036,7 +1036,6 @@
       const editFolderSelect = document.getElementById("editFolderSelect");
       const editFilenamePreview = document.getElementById("editFilenamePreview");
 
-      // Gemini Drawer DOM
       const geminiBackdrop = document.getElementById("geminiBackdrop");
       const geminiDrawer = document.getElementById("geminiDrawer");
       const geminiPdfSelect = document.getElementById("geminiPdfSelect");
@@ -1048,7 +1047,7 @@
         clearTimeout(toastTimer);
         toastEl.textContent = msg;
         toastEl.className = `toast ${type}`.trim();
-        toastTimer = setTimeout(() => toastEl.classList.add("hidden"), 3200);
+        toastTimer = setTimeout(() => toastEl.classList.add("hidden"), 3500);
       }
 
       function parseLastSlash(raw) {
@@ -1241,6 +1240,7 @@
             fullInv: "",
             buyer: "",
             status: "unnamed",
+            namedBy: "",
             dateLabel: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short" }),
             sizeBytes: file.size,
             pdfBlob: file,
@@ -1253,7 +1253,116 @@
 
         pdfUploadInput.value = "";
         renderAll();
-        showToast(`Uploaded ${pdfFiles.length} PDF${pdfFiles.length > 1 ? "s" : ""} — ready for AI scan`, "success");
+        showToast(`Uploaded ${pdfFiles.length} PDF${pdfFiles.length > 1 ? "s" : ""} — ready for Fast Scan`, "success");
+      }
+
+      // ==========================================
+      // INSTANT LOCAL PDF TEXT SCANNER (ZERO API)
+      // ==========================================
+      async function extractInvoiceLocally(blob) {
+        try {
+          if (!window.pdfjsLib) return null;
+          const buf = await blob.arrayBuffer();
+          const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+          const page = await pdf.getPage(1);
+          const content = await page.getTextContent();
+          const items = (content.items || []).filter(it => it.str && it.str.trim());
+          if (items.length < 4) return null; // Likely a scanned image PDF
+
+          // Group items into visual lines by Y coordinate
+          const rows = [];
+          for (const it of items) {
+            const x = it.transform[4];
+            const y = it.transform[5];
+            let row = rows.find(r => Math.abs(r.y - y) <= 4);
+            if (!row) {
+              row = { y, cells: [] };
+              rows.push(row);
+            }
+            row.cells.push({ x, str: it.str.trim() });
+          }
+
+          rows.sort((a, b) => b.y - a.y);
+          const lines = rows.map(r => {
+            r.cells.sort((a, b) => a.x - b.x);
+            return r.cells.map(c => c.str).join(" ").replace(/\s+/g, " ").trim();
+          }).filter(Boolean);
+
+          const fullText = lines.join("\n");
+
+          // 1. Extract Invoice / Credit Note Number
+          let fullInv = "";
+          const invLabelRegex = /(?:Invoice\s*No\.?|Credit\s*Note\s*No\.?|Inv\.?\s*No\.?|Voucher\s*No\.?|Bill\s*No\.?)\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9\/\-\._]{1,35})/i;
+          for (let i = 0; i < lines.length; i++) {
+            const m = lines[i].match(invLabelRegex);
+            if (m && m[1] && !/^(date|dated|no|number|e-way|ref)$/i.test(m[1])) {
+              fullInv = m[1].trim();
+              break;
+            }
+            // If label is alone on a line, check the next line
+            if (/^(?:Invoice\s*No\.?|Credit\s*Note\s*No\.?|Inv\.?\s*No\.?|Bill\s*No\.?)\s*[:\-]?$/i.test(lines[i]) && lines[i + 1]) {
+              const nextToken = lines[i + 1].split(/\s+/)[0];
+              if (nextToken && /\d/.test(nextToken)) {
+                fullInv = nextToken.trim();
+                break;
+              }
+            }
+          }
+
+          // Fallback: look for slash-formatted invoice number like YE/26-27/0787
+          if (!fullInv) {
+            const slashMatch = fullText.match(/\b[A-Z0-9]{1,8}\/[0-9]{2,4}[\-\/][0-9]{2,4}\/[0-9A-Z]{1,10}\b/i)
+              || fullText.match(/\b[A-Z]{1,6}\/[0-9]{2,6}\b/i);
+            if (slashMatch) fullInv = slashMatch[0].trim();
+          }
+
+          // 2. Extract Buyer (Bill To)
+          let buyer = "";
+          const buyerHeaders = [
+            /Buyer\s*\(\s*Bill\s*to\s*\)/i,
+            /Bill\s*To\s*[:\-]?/i,
+            /Buyer\s*[:\-]/i,
+            /^Buyer$/i,
+            /Consignee\s*\(\s*Ship\s*to\s*\)/i
+          ];
+
+          for (const regex of buyerHeaders) {
+            const idx = lines.findIndex(l => regex.test(l));
+            if (idx === -1) continue;
+
+            // Check if buyer name is on the same line after label
+            const sameLineAfter = lines[idx]
+              .replace(regex, "")
+              .replace(/^[\s:\-]+/, "")
+              .split(/\b(?:Dated|Date|Invoice|Delivery|Mode|Terms|Buyer's Order|Dispatch|Reference|GSTIN)\b/i)[0]
+              .trim();
+
+            if (sameLineAfter.length >= 3 && !/^(gstin|state|code|address|place)$/i.test(sameLineAfter)) {
+              buyer = sameLineAfter;
+              break;
+            }
+
+            // Otherwise check the next 1-2 lines (standard Tally Prime format)
+            for (let j = idx + 1; j <= Math.min(idx + 3, lines.length - 1); j++) {
+              const candidate = lines[j]
+                .split(/\b(?:Dated|Date|Invoice\s*No|Delivery\s*Note|Mode\/Terms|Reference\s*No|Buyer's\s*Order|Dispatch|Destination|GSTIN)\b/i)[0]
+                .trim();
+              if (candidate.length >= 3 && !/^(gstin|uin|state\s*name|code|e-mail|ph|mob|tel|address)/i.test(candidate)) {
+                buyer = candidate;
+                break;
+              }
+            }
+            if (buyer) break;
+          }
+
+          const invNum = parseLastSlash(fullInv);
+          if (invNum && buyer) {
+            return { fullInv, invNum, buyer };
+          }
+          return null;
+        } catch (err) {
+          return null;
+        }
       }
 
       function blobToBase64(blob) {
@@ -1265,12 +1374,31 @@
         });
       }
 
-      async function scanSingleDocWithAI(doc) {
+      async function scanSingleDocWithAI(doc, forceAI = false) {
+        const prevStatus = doc.status;
+
+        // Step 1: Try instant local text extraction first (free, zero API calls)
+        if (!forceAI) {
+          const local = await extractInvoiceLocally(doc.pdfBlob);
+          if (local && local.invNum && local.buyer) {
+            doc.fullInv = local.fullInv;
+            doc.invNum = local.invNum;
+            doc.buyer = local.buyer;
+            doc.filename = buildFilename(local.invNum, local.buyer, doc.originalName);
+            doc.status = "named";
+            doc.namedBy = "local";
+            await dbPut("documents", doc);
+            renderAll();
+            return { ok: true, method: "local" };
+          }
+        }
+
+        // Step 2: Fallback to Gemini AI (for scanned photo PDFs or forced re-scan)
         const apiKey = (localStorage.getItem(API_KEY_STORAGE) || "").trim();
         if (!apiKey) {
           openApiModal();
-          showToast("Please enter your Gemini API key first", "error");
-          return false;
+          showToast("Scanned image PDF detected — enter your Gemini API key", "error");
+          return { ok: false, noKey: true };
         }
 
         const model = localStorage.getItem(API_MODEL_STORAGE) || DEFAULT_MODEL;
@@ -1331,17 +1459,25 @@
           doc.invNum = invNum;
           doc.buyer = buyer;
           doc.filename = buildFilename(invNum, buyer, doc.originalName);
-          doc.status = (invNum || buyer) ? "named" : "unnamed";
+          doc.status = (invNum || buyer) ? "named" : prevStatus;
+          doc.namedBy = "ai";
 
           await dbPut("documents", doc);
           renderAll();
-          return true;
+          return { ok: true, method: "ai" };
         } catch (err) {
-          doc.status = "unnamed";
+          // Restore previous status so already-named PDFs don't revert to Unnamed
+          doc.status = prevStatus === "scanning" ? "unnamed" : prevStatus;
           await dbPut("documents", doc);
           renderDocs();
-          showToast(`AI Scan failed: ${err.message}`, "error");
-          return false;
+          const isRateLimit = String(err.message).includes("429");
+          showToast(
+            isRateLimit
+              ? "Gemini quota limit hit (429) — wait 1 min or switch to Flash-Lite"
+              : `AI Scan failed: ${err.message}`,
+            "error"
+          );
+          return { ok: false, rateLimit: isRateLimit };
         }
       }
 
@@ -1354,16 +1490,10 @@
           showToast("No PDFs to scan", "error");
           return;
         }
-        if (!(localStorage.getItem(API_KEY_STORAGE) || "").trim()) {
-          openApiModal();
-          showToast("Please enter your Gemini API key first", "error");
-          return;
-        }
 
-        // Skip already-named PDFs unless every selected PDF is already named
         const unnamedOnly = list.filter(d => d.status !== "named");
-        const queue = unnamedOnly.length ? [...unnamedOnly] : [...list];
-        const total = queue.length;
+        const targets = unnamedOnly.length ? [...unnamedOnly] : [...list];
+        const total = targets.length;
 
         isBatchScanning = true;
         const aiAllBtn = document.getElementById("aiScanAllBtn");
@@ -1371,36 +1501,75 @@
         if (aiAllBtn) aiAllBtn.disabled = true;
         if (batchBtn) batchBtn.disabled = true;
 
-        const CONCURRENCY = 5; // Scans 5 PDFs at the same time
-        let completed = 0;
-        let okCount = 0;
-
-        showToast(`Scanning ${total} PDF(s) — 5 at a time...`);
-
-        async function worker() {
-          while (queue.length > 0) {
-            const doc = queue.shift();
-            if (!doc) break;
-
-            let ok = await scanSingleDocWithAI(doc);
-            if (!ok) {
-              await new Promise(r => setTimeout(r, 2500));
-              ok = await scanSingleDocWithAI(doc);
-            }
-
-            if (ok) okCount++;
-            completed++;
-            showToast(`Scanned ${completed} / ${total} PDFs...`);
-          }
-        }
+        let localCount = 0;
+        let aiCount = 0;
+        const needsAI = [];
 
         try {
-          const workers = Array.from(
-            { length: Math.min(CONCURRENCY, total) },
-            () => worker()
-          );
+          // Phase 1: Instant local scan for all PDFs (no API limit!)
+          showToast(`Fast scanning ${total} PDF(s) locally...`);
+          for (const doc of targets) {
+            const local = await extractInvoiceLocally(doc.pdfBlob);
+            if (local && local.invNum && local.buyer) {
+              doc.fullInv = local.fullInv;
+              doc.invNum = local.invNum;
+              doc.buyer = local.buyer;
+              doc.filename = buildFilename(local.invNum, local.buyer, doc.originalName);
+              doc.status = "named";
+              doc.namedBy = "local";
+              await dbPut("documents", doc);
+              localCount++;
+            } else {
+              needsAI.push(doc);
+            }
+          }
+          renderAll();
+
+          if (!needsAI.length) {
+            showToast(`⚡ Instantly named all ${localCount} PDF(s) locally!`, "success");
+            return;
+          }
+
+          // Phase 2: Gemini AI fallback only for scanned/image PDFs (2 at a time to avoid 429)
+          if (!(localStorage.getItem(API_KEY_STORAGE) || "").trim()) {
+            showToast(`Named ${localCount} locally. ${needsAI.length} need Gemini API key.`, "error");
+            openApiModal();
+            return;
+          }
+
+          showToast(`Named ${localCount} locally. Scanning ${needsAI.length} image PDF(s) with AI...`);
+          const queue = [...needsAI];
+          let stopDueToQuota = false;
+
+          async function aiWorker() {
+            while (queue.length > 0 && !stopDueToQuota) {
+              const doc = queue.shift();
+              if (!doc) break;
+              let res = await scanSingleDocWithAI(doc, true);
+              if (res.noKey) {
+                stopDueToQuota = true;
+                break;
+              }
+              if (res.rateLimit) {
+                await new Promise(r => setTimeout(r, 4000));
+                res = await scanSingleDocWithAI(doc, true);
+                if (res.rateLimit) {
+                  stopDueToQuota = true;
+                  break;
+                }
+              }
+              if (res.ok) aiCount++;
+            }
+          }
+
+          const workers = Array.from({ length: Math.min(2, needsAI.length) }, () => aiWorker());
           await Promise.all(workers);
-          showToast(`Done! AI named ${okCount} of ${total} PDF(s)`, "success");
+
+          const totalNamed = localCount + aiCount;
+          showToast(
+            `Done! Named ${totalNamed} of ${total} (${localCount} instant, ${aiCount} AI)`,
+            totalNamed === total ? "success" : ""
+          );
         } finally {
           isBatchScanning = false;
           if (aiAllBtn) aiAllBtn.disabled = false;
@@ -1650,7 +1819,7 @@
             doc.status === "scanning"
               ? `<span class="badge badge-scanning">Scanning...</span>`
               : doc.status === "named"
-              ? `<span class="badge badge-named">AI Named</span>`
+              ? `<span class="badge badge-named">${doc.namedBy === "local" ? "⚡ Fast Named" : "AI Named"}</span>`
               : `<span class="badge badge-unnamed">Unnamed</span>`;
 
           return `
@@ -1672,7 +1841,7 @@
               </div>
               <div class="doc-footer">
                 <div style="display:flex;gap:5px;">
-                  <button class="mini-btn ai" data-action="ai" data-id="${doc.id}" type="button">✨ AI Scan</button>
+                  <button class="mini-btn ai" data-action="ai" data-id="${doc.id}" type="button">⚡ Scan</button>
                   <button class="mini-btn gem" data-action="askgemini" data-id="${doc.id}" type="button">💬 Ask</button>
                   <button class="mini-btn" data-action="edit" data-id="${doc.id}" type="button">Edit</button>
                 </div>
@@ -1877,7 +2046,7 @@
           else selectedIds.delete(id);
           renderDocs();
         } else if (action === "ai") {
-          await scanSingleDocWithAI(doc);
+          await scanSingleDocWithAI(doc, false);
         } else if (action === "askgemini") {
           openGeminiDrawer(id);
         } else if (action === "edit") {
@@ -1943,8 +2112,8 @@
       document.getElementById("modalAiScanBtn").addEventListener("click", async () => {
         const doc = documents.find(d => d.id === editingDocId);
         if (!doc) return;
-        const ok = await scanSingleDocWithAI(doc);
-        if (ok) {
+        const res = await scanSingleDocWithAI(doc, true);
+        if (res.ok) {
           editInvInput.value = doc.invNum || "";
           editBuyerInput.value = doc.buyer || "";
           editFilenamePreview.textContent = doc.filename;
