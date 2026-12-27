@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AutoScan PDF — AI Invoice Renamer, Folder Manager & Gemini Assistant</title>
 
-  <!-- Libraries: JSZip (ZIP export), pdf.js (PDF thumbnails/preview) -->
+  <!-- Libraries: JSZip (ZIP import/export), pdf.js (PDF thumbnails/preview) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
 
@@ -796,7 +796,7 @@
   </style>
 </head>
 <body>
-  <input id="pdfUploadInput" type="file" accept="application/pdf,.pdf" multiple />
+  <input id="pdfUploadInput" type="file" accept="application/pdf,.pdf,application/zip,.zip,application/x-zip-compressed" multiple />
   <div id="toast" class="toast hidden"></div>
 
   <div class="app-shell">
@@ -847,7 +847,7 @@
         </div>
 
         <div class="topbar-actions">
-          <button id="uploadBtn" class="btn btn-primary" type="button">+ Upload PDFs</button>
+          <button id="uploadBtn" class="btn btn-primary" type="button">+ Upload PDFs / ZIP</button>
           <button id="aiScanAllBtn" class="btn btn-ai" type="button">✨ AI Scan Unnamed</button>
           <button id="topbarGeminiBtn" class="btn btn-gemini" type="button">💬 Gemini AI</button>
           <button id="downloadFolderZipBtn" class="btn btn-outline" type="button">📦 Folder as ZIP</button>
@@ -857,8 +857,8 @@
       <div class="workspace">
         <div id="dropzone" class="dropzone">
           <div style="font-size: 26px;">📄</div>
-          <div class="dropzone-title">Drop unnamed PDF files here or click to browse</div>
-          <p class="dropzone-sub">Upload single or multiple PDFs into <strong id="dropTargetFolder">Unsorted</strong>, then auto-name with AI</p>
+          <div class="dropzone-title">Drop unnamed PDF or ZIP files here or click to browse</div>
+          <p class="dropzone-sub">Upload PDFs or a .zip archive into <strong id="dropTargetFolder">Unsorted</strong>, then auto-name with AI</p>
         </div>
 
         <div id="batchBar" class="batch-bar">
@@ -1162,19 +1162,74 @@
         }
       }
 
+      async function extractPdfsFromZip(zipFile) {
+        if (!window.JSZip) {
+          throw new Error("ZIP library is still loading — please try again.");
+        }
+        const zip = await window.JSZip.loadAsync(zipFile);
+        const extracted = [];
+
+        for (const [entryPath, entry] of Object.entries(zip.files)) {
+          if (entry.dir) continue;
+          if (entryPath.startsWith("__MACOSX/") || entryPath.split("/").pop().startsWith("._")) {
+            continue;
+          }
+          if (!entryPath.toLowerCase().endsWith(".pdf")) continue;
+
+          const blob = await entry.async("blob");
+          const cleanName = entryPath.split("/").pop() || "Extracted.pdf";
+          const pdfFile = new File([blob], cleanName, { type: "application/pdf" });
+          extracted.push(pdfFile);
+        }
+
+        return extracted;
+      }
+
       async function handlePdfUpload(fileList) {
-        const files = Array.from(fileList || []).filter(
-          f => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")
-        );
-        if (!files.length) {
-          showToast("Please select PDF files only", "error");
+        const incoming = Array.from(fileList || []);
+        const pdfFiles = [];
+        const zipFiles = [];
+
+        for (const f of incoming) {
+          const lower = f.name.toLowerCase();
+          if (f.type === "application/pdf" || lower.endsWith(".pdf")) {
+            pdfFiles.push(f);
+          } else if (
+            f.type === "application/zip" ||
+            f.type === "application/x-zip-compressed" ||
+            lower.endsWith(".zip")
+          ) {
+            zipFiles.push(f);
+          }
+        }
+
+        if (!pdfFiles.length && !zipFiles.length) {
+          showToast("Please select PDF or ZIP files only", "error");
+          return;
+        }
+
+        if (zipFiles.length) {
+          showToast(`Extracting ${zipFiles.length} ZIP file${zipFiles.length > 1 ? "s" : ""}...`);
+          for (const zf of zipFiles) {
+            try {
+              const extracted = await extractPdfsFromZip(zf);
+              pdfFiles.push(...extracted);
+            } catch (err) {
+              showToast(`Failed to read ${zf.name}: ${err.message}`, "error");
+            }
+          }
+        }
+
+        if (!pdfFiles.length) {
+          pdfUploadInput.value = "";
+          showToast("No PDF files found inside the uploaded ZIP", "error");
           return;
         }
 
         const targetFolder = activeFolderId === "ALL" ? "unsorted" : activeFolderId;
-        showToast(`Uploading ${files.length} PDF${files.length > 1 ? "s" : ""}...`);
+        showToast(`Uploading ${pdfFiles.length} PDF${pdfFiles.length > 1 ? "s" : ""}...`);
 
-        for (const file of files) {
+        for (const file of pdfFiles) {
           const thumb = await generatePdfThumb(file);
           const doc = {
             id: `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -1197,7 +1252,7 @@
 
         pdfUploadInput.value = "";
         renderAll();
-        showToast(`Uploaded ${files.length} PDF${files.length > 1 ? "s" : ""} — ready for AI scan`, "success");
+        showToast(`Uploaded ${pdfFiles.length} PDF${pdfFiles.length > 1 ? "s" : ""} — ready for AI scan`, "success");
       }
 
       function blobToBase64(blob) {
@@ -1364,7 +1419,6 @@
             parts.push({ inlineData: { mimeType: "application/pdf", data: base64Pdf } });
           }
 
-          // Keep recent text history for follow-ups, plus current turn
           const contents = [
             ...geminiHistory.slice(-8),
             { role: "user", parts }
@@ -1533,7 +1587,7 @@
             <div class="empty-state" style="grid-column: 1 / -1;">
               <div style="font-size:28px;margin-bottom:8px;">📂</div>
               <div style="font-weight:700;color:var(--text);margin-bottom:4px;">No PDFs in this folder yet</div>
-              <div style="font-size:13px;">Drop unnamed PDF files above or click <strong>+ Upload PDFs</strong>.</div>
+              <div style="font-size:13px;">Drop unnamed PDF or ZIP files above or click <strong>+ Upload PDFs / ZIP</strong>.</div>
             </div>
           `;
           return;
