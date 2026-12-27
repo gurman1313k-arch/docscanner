@@ -1009,6 +1009,7 @@
       let previewBlobUrl = null;
       let toastTimer = null;
       let geminiHistory = [];
+      let isBatchScanning = false;
 
       const pdfUploadInput = document.getElementById("pdfUploadInput");
       const dropzone = document.getElementById("dropzone");
@@ -1345,17 +1346,66 @@
       }
 
       async function batchScanDocs(list) {
+        if (isBatchScanning) {
+          showToast("Scan already in progress...", "error");
+          return;
+        }
         if (!list.length) {
           showToast("No PDFs to scan", "error");
           return;
         }
-        let okCount = 0;
-        for (const doc of list) {
-          const ok = await scanSingleDocWithAI(doc);
-          if (!ok && !(localStorage.getItem(API_KEY_STORAGE) || "").trim()) return;
-          if (ok) okCount++;
+        if (!(localStorage.getItem(API_KEY_STORAGE) || "").trim()) {
+          openApiModal();
+          showToast("Please enter your Gemini API key first", "error");
+          return;
         }
-        showToast(`AI named ${okCount} of ${list.length} PDF(s)`, "success");
+
+        // Skip already-named PDFs unless every selected PDF is already named
+        const unnamedOnly = list.filter(d => d.status !== "named");
+        const queue = unnamedOnly.length ? [...unnamedOnly] : [...list];
+        const total = queue.length;
+
+        isBatchScanning = true;
+        const aiAllBtn = document.getElementById("aiScanAllBtn");
+        const batchBtn = document.getElementById("batchAiScanBtn");
+        if (aiAllBtn) aiAllBtn.disabled = true;
+        if (batchBtn) batchBtn.disabled = true;
+
+        const CONCURRENCY = 5; // Scans 5 PDFs at the same time
+        let completed = 0;
+        let okCount = 0;
+
+        showToast(`Scanning ${total} PDF(s) — 5 at a time...`);
+
+        async function worker() {
+          while (queue.length > 0) {
+            const doc = queue.shift();
+            if (!doc) break;
+
+            let ok = await scanSingleDocWithAI(doc);
+            if (!ok) {
+              await new Promise(r => setTimeout(r, 2500));
+              ok = await scanSingleDocWithAI(doc);
+            }
+
+            if (ok) okCount++;
+            completed++;
+            showToast(`Scanned ${completed} / ${total} PDFs...`);
+          }
+        }
+
+        try {
+          const workers = Array.from(
+            { length: Math.min(CONCURRENCY, total) },
+            () => worker()
+          );
+          await Promise.all(workers);
+          showToast(`Done! AI named ${okCount} of ${total} PDF(s)`, "success");
+        } finally {
+          isBatchScanning = false;
+          if (aiAllBtn) aiAllBtn.disabled = false;
+          if (batchBtn) batchBtn.disabled = false;
+        }
       }
 
       // ========================
